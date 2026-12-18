@@ -448,6 +448,35 @@
         "topic": "topic_discussion/post_training_optimization/quickstart.md#pt-rl-cuda-quickstart"
       }
     },
+    "PT-QWEN3-CUDA": {
+      "title": "Qwen3-0.6B 单卡 RTX 5090 后训练环境",
+      "purpose": "在 Windows 单卡复现 X02 固定题单的后训练与评测",
+      "python": {"minimum": "3.12", "maximum_exclusive": "3.13"},
+      "requirements": ["requirements/torch-cu128.txt", "requirements/post-training-qwen3-cuda.txt"],
+      "constraint_files": [],
+      "required_modules": {"torch": "torch", "jupyterlab": "jupyterlab", "ipykernel": "ipykernel", "transformers": "transformers", "accelerate": "accelerate", "peft": "peft", "numpy": "numpy", "yaml": "PyYAML", "nbformat": "nbformat", "nbclient": "nbclient", "pandas": "pandas", "safetensors": "safetensors", "win32job": "pywin32"},
+      "forbidden_distributions": ["vllm", "sglang", "llmcompressor", "deepspeed"],
+      "isolation": {"require_clean_sys_path": true,"require_user_site_disabled": true,"require_project_runtime": false},
+      "gpu": {"required": true,"torch_cuda": "12.8", "minimum_devices": 1,"minimum_memory_gb": 28},
+      "evidence_scope": "single_gpu_post_training_delivery",
+      "documentation": {"global": "docs/gpu_environment_assets.md#pt-qwen3-cuda", "topic": "05_Integrated_Projects_and_Decisions/open_practice/X02_qwen3_post_training_cuda/docs/RUN.md"},
+      "exact_distribution_versions": {"torch": "2.11.0+cu128", "transformers": "5.5.4", "peft": "0.21.2"}
+    },
+    "PT-RL-ASCEND-910B2": {
+      "title": "后训练偏好与策略信号昇腾 910B2 单卡环境",
+      "purpose": "运行 Qwen3-0.6B 的 SFT、DPO、PPO、GRPO 和完整后训练链路",
+      "python": {"minimum": "3.12", "maximum_exclusive": "3.13"},
+      "requirements": ["requirements/post-training-ascend-910b2.txt"],
+      "constraint_files": [],
+      "required_modules": {"torch": "torch", "torch_npu": "torch-npu", "jupyterlab": "jupyterlab", "ipykernel": "ipykernel", "transformers": "transformers", "accelerate": "accelerate", "peft": "peft", "numpy": "numpy", "yaml": "PyYAML", "nbformat": "nbformat", "nbclient": "nbclient", "pandas": "pandas", "safetensors": "safetensors"},
+      "forbidden_distributions": ["vllm", "sglang", "llmcompressor", "deepspeed"],
+      "isolation": {"require_clean_sys_path": true,"require_user_site_disabled": true,"require_project_runtime": false},
+      "gpu": {"required": false},
+      "accelerator": {"kind": "ascend", "model": "910B2", "devices": 1,"native_bf16": true},
+      "evidence_scope": "single_npu_post_training_delivery",
+      "documentation": {"global": "docs/gpu_environment_assets.md#pt-rl-ascend-910b2", "topic": "05_Integrated_Projects_and_Decisions/open_practice/X03_qwen3_post_training_ascend_910b2/docs/RUN.md"},
+      "exact_distribution_versions": {"torch": "2.10.0+cpu", "torch-npu": "2.10.0", "transformers": "5.5.4", "peft": "0.21.2"}
+    },
     "PT-VERL-CUDA": {
       "title": "后训练 verl 单卡系统机制环境",
       "purpose": "核对轨迹行为偏离、准入过滤、生成—更新阶段耗时和 KV Cache 驻留路径",
