@@ -25,6 +25,13 @@
 
 可用于新模型或硬件适配、竞赛任务、行业数据、端侧部署、多模态服务等场景。项目入口和实验记录参见[开放实践项目模板](./open_practice/_template/README.md)。
 
+Qwen3 后训练实践使用同一套题单，按设备选择其一：
+
+| 项目 | 固定问题 | 环境 |
+|:---|:---|:---|
+| [X02 · Qwen3-0.6B 后训练交付（CUDA）](./open_practice/X02_qwen3_post_training_cuda/index.md) | Windows RTX 5090 上，SFT 新增的正确题能否抵消丢失的题？ | `PT-QWEN3-CUDA` |
+| [X03 · Qwen3-0.6B 后训练交付（昇腾 910B2）](./open_practice/X03_qwen3_post_training_ascend_910b2/index.md) | 在单卡 910B2 上复测配对正确数，核对 HBM 预算和分支准入。 | `PT-RL-ASCEND-910B2` |
+
 <a id="综合决策检查表"></a>
 
 ## 项目结论依据

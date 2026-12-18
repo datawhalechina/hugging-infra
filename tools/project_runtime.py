@@ -113,6 +113,22 @@ def runtime_snapshot(torch_module: Any | None = None) -> dict[str, Any]:
     if available:
         snapshot["device"] = torch_module.cuda.get_device_name(0)
         snapshot["device_capability"] = list(torch_module.cuda.get_device_capability(0))
+    npu = getattr(torch_module, "npu", None)
+    npu_available = False
+    if npu is not None:
+        try:
+            npu_available = bool(npu.is_available())
+        except (AttributeError, RuntimeError):
+            npu_available = False
+    snapshot["npu_available"] = npu_available
+    snapshot["npu_device_count"] = 0
+    if npu_available:
+        try:
+            snapshot["npu_device_count"] = int(npu.device_count())
+            snapshot["npu_device"] = npu.get_device_name(0)
+            snapshot["npu_native_bf16"] = bool(npu.is_bf16_supported())
+        except (AttributeError, RuntimeError):
+            snapshot["npu_device_count"] = 0
     return snapshot
 
 
@@ -185,6 +201,9 @@ def environment_preflight(
     expected_torch_cuda: str | None = None,
     expected_torch_version: str | None = None,
     minimum_gpu_devices: int = 1,
+    accelerator: str | None = None,
+    accelerator_devices: int = 1,
+    expected_accelerator_model: str | None = None,
     python_minimum: str | None = None,
     python_maximum_exclusive: str | None = None,
     environment_profile: str | None = None,
@@ -201,6 +220,7 @@ def environment_preflight(
 
     runtime = runtime_snapshot(torch_module)
     cuda_available = bool(runtime.get("cuda_available", False))
+    accelerator_kind = accelerator or ("cuda" if require_gpu else None)
     packages = {
         "required": {name: _module_available(name) for name in required_packages},
         "optional": {name: _module_available(name) for name in optional_packages},
@@ -332,9 +352,31 @@ def environment_preflight(
     if min_gpu_memory_gb is not None and gpu_memory_gb is not None and gpu_memory_gb < min_gpu_memory_gb:
         reasons.append(f"GPU 总显存 {gpu_memory_gb} GB 小于要求 {min_gpu_memory_gb} GB")
         actions.append("降低 workload，或换用显存更大的 GPU")
-    if require_native_bf16 and native_bf16 is not True:
+    if accelerator_kind == "ascend":
+        native_bf16 = runtime.get("npu_native_bf16")
+    if require_native_bf16 and native_bf16 is not True and accelerator_kind != "ascend":
         reasons.append("当前 GPU 没有确认原生 BF16 加速；不能把 including_emulation=True 当作硬件加速")
         actions.append("改用 FP16，或明确记录为 BF16 容量探测而非 BF16 加速实验")
+
+    accelerator_device_count = gpu_device_count
+    accelerator_device_name = runtime.get("device")
+    accelerator_errors = []
+    if accelerator_kind == "ascend":
+        accelerator_device_count = runtime.get("npu_device_count", 0)
+        accelerator_device_name = runtime.get("npu_device")
+        if not runtime.get("npu_available"):
+            accelerator_errors.append("当前 PyTorch 不可使用昇腾 NPU")
+        if accelerator_device_count != accelerator_devices:
+            accelerator_errors.append(f"可见 NPU 数量为 {accelerator_device_count}，需要恰好 {accelerator_devices} 张")
+        if expected_accelerator_model and expected_accelerator_model.upper() not in (accelerator_device_name or "").upper():
+            accelerator_errors.append(f"NPU 型号为 {accelerator_device_name!r}，需要 {expected_accelerator_model}")
+        if require_native_bf16 and native_bf16 is not True:
+            accelerator_errors.append("未确认昇腾 NPU 支持 BF16")
+        if accelerator_errors:
+            reasons.extend(accelerator_errors)
+            actions.append("核对 CANN、torch-npu 和实例分配的单卡，再重启内核")
+    elif accelerator_kind not in (None, "cuda"):
+        raise ValueError(f"Unknown accelerator: {accelerator_kind}")
 
     output = None
     if output_path is not None:
@@ -358,6 +400,7 @@ def environment_preflight(
         or (expected_torch_cuda is not None and runtime.get("torch_cuda") != expected_torch_cuda)
         or (require_gpu and gpu_device_count < minimum_gpu_devices)
         or (require_native_bf16 and native_bf16 is not True)
+        or accelerator_errors
     )
     status = "blocked" if hard_failure else ("warning" if reasons else "ok")
     return {
@@ -367,6 +410,9 @@ def environment_preflight(
         "runtime": runtime,
         "gpu_memory_gb": gpu_memory_gb,
         "gpu_device_count": gpu_device_count,
+        "accelerator": accelerator_kind,
+        "accelerator_device_count": accelerator_device_count,
+        "accelerator_device_name": accelerator_device_name,
         "native_bf16_supported": native_bf16,
         "packages": packages,
         "required_packages_missing": missing_required,

@@ -48,7 +48,7 @@ def write_registration(root: Path, path: Path) -> None:
     """Write one explicit repository root without altering other environments."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"{root.resolve()}\n", encoding="utf-8")
+    path.write_text(f"{root.resolve()}\n", encoding="utf-8", newline="\n")
 
 
 def verify_subdirectory_import(root: Path) -> dict[str, object]:

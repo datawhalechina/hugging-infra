@@ -45,6 +45,7 @@ def main() -> int:
     profile = load_environment_profile(root, args.profile) if args.profile else {}
     required_modules = profile.get("required_modules", {})
     profile_gpu = profile.get("gpu", {})
+    profile_accelerator = profile.get("accelerator", {})
     profile_isolation = profile.get("isolation", {})
     expected_versions = read_exact_constraints(
         root, tuple(profile.get("constraint_files", ()))
@@ -52,7 +53,10 @@ def main() -> int:
 
     try:
         import torch
-    except ImportError:
+        if profile_accelerator.get("kind") == "ascend":
+            import torch_npu  # register torch.npu before probing the runtime
+    except (ImportError, OSError, RuntimeError) as exc:
+        print(f"PyTorch import: {exc}", file=sys.stderr)
         torch = None
     report = environment_preflight(
         torch,
@@ -64,7 +68,7 @@ def main() -> int:
             if args.min_gpu_memory_gb is not None
             else profile_gpu.get("minimum_memory_gb")
         ),
-        require_native_bf16=args.native_bf16,
+        require_native_bf16=args.native_bf16 or profile_accelerator.get("native_bf16", False),
         output_path=args.output,
         expected_distribution_versions=expected_versions,
         expected_exact_distribution_versions=profile.get(
@@ -77,6 +81,9 @@ def main() -> int:
         python_minimum=profile.get("python", {}).get("minimum"),
         python_maximum_exclusive=profile.get("python", {}).get("maximum_exclusive"),
         environment_profile=args.profile,
+        accelerator=profile_accelerator.get("kind"),
+        accelerator_devices=int(profile_accelerator.get("devices", 1)),
+        expected_accelerator_model=profile_accelerator.get("model"),
         require_clean_sys_path=bool(profile_isolation.get("require_clean_sys_path", False)),
         require_user_site_disabled=bool(
             profile_isolation.get("require_user_site_disabled", False)
@@ -117,6 +124,7 @@ def main() -> int:
             "requirements": profile.get("requirements", []),
             "documentation": profile.get("documentation", {}),
             "evidence_scope": profile.get("evidence_scope"),
+            "accelerator": profile_accelerator,
         }
     report["project_root"] = str(root)
     print(json.dumps(report, ensure_ascii=False, indent=2))

@@ -338,7 +338,7 @@ def main():
                 if cell['cell_type'] == 'markdown':
                     source = inline_notebook_attachments(cell)
                     source = normalize_markdown_links(source)
-                    if i == 0:
+                    if i == 0 and nb.get("metadata", {}).get("cloud_launch", True):
                         source = process_first_cell(source, source_path)
                     md_lines.append(source)
 
