@@ -38,7 +38,36 @@ jobs:
 
       # 使用官方给的部署命令，填入实际目录和项目名
       - name: Deploy to EdgeOne
-        run: npx edgeone makers deploy docs/.vitepress/dist -n hugging-infra -t ${{ secrets.EDGEONE_API_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "${EDGEONE_API_TOKEN:-}" ]; then
+            echo "::error::EDGEONE_API_TOKEN is not configured."
+            exit 1
+          fi
+
+          deploy_log="$(mktemp)"
+          trap 'rm -f "$deploy_log"' EXIT
+          for deploy_attempt in 1 2 3; do
+            echo "EdgeOne deployment attempt ${deploy_attempt}/3"
+            if npx --yes edgeone@1.7.11 makers deploy docs/.vitepress/dist \
+                -n hugging-infra -t "$EDGEONE_API_TOKEN" >"$deploy_log" 2>&1; then
+              cat "$deploy_log"
+              exit 0
+            else
+              deploy_status=$?
+            fi
+            cat "$deploy_log"
+
+            # Token probing can report InvalidToken after a transient API 5xx.
+            if ! grep -Eq 'API request failed \(5[0-9]{2}\)' "$deploy_log" \
+                || [ "$deploy_attempt" -eq 3 ]; then
+              exit "$deploy_status"
+            fi
+
+            retry_delay=$((deploy_attempt * 30))
+            echo "EdgeOne API returned 5xx. Retrying in ${retry_delay}s."
+            sleep "$retry_delay"
+          done
         env:
           EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
 # name: Deploy VitePress site to Pages
