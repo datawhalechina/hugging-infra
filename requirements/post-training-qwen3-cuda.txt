@@ -1,0 +1,13 @@
+# Install torch-cu128.txt separately before this file on Windows.
+transformers==5.5.4
+peft==0.21.2
+accelerate>=1.10,<2
+safetensors>=0.6,<1
+pywin32>=308; sys_platform == "win32"
+numpy>=1.26,<3
+pandas>=2.2,<4
+pyyaml>=6
+jupyterlab>=4,<5
+ipykernel>=6,<8
+nbformat>=5.10,<6
+nbclient>=0.10,<1

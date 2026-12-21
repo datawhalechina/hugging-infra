@@ -1,0 +1,4 @@
+# Preserve the exact bytes recorded by manifest.json on Windows and Linux.
+*.csv -text
+*.jsonl -text
+manifest.json text eol=lf
