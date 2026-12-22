@@ -46,6 +46,9 @@ jobs:
         pip install -r requirements.txt
         pip install nbconvert termcolor
         
+    - name: Test EdgeOne deployment retries (CPU-only)
+      run: python -m unittest tools.tests.test_edgeone_deployment
+
     - name: Test LLaMA3 training alignment (CPU-only)
       run: python -m unittest tools.tests.test_llama3_training_alignment
 
