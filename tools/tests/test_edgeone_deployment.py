@@ -13,6 +13,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "test-only token with spaces"
+AXIOS_522_LOG = (
+    "[cli][✔] Using provided API token for deployment...\n"
+    "[cli][✘] check and set region failed: AxiosError: Request failed with status code 522\n"
+    "[cli][✘] Deployment failed: Invalid EDGEONE_PAGES_API_TOKEN. "
+    'Please provide a valid API token with --token or login first with "edgeone login". '
+    "For more information, please refer to https://edgeone.ai/document/177158578324279296"
+)
 EXPECTED_ARGUMENTS = [
     "--yes", "edgeone@1.7.11", "makers", "deploy", "docs/.vitepress/dist",
     "-n", "hugging-infra", "-t", TOKEN,
@@ -94,14 +101,16 @@ class EdgeOneDeploymentTests(unittest.TestCase):
         )
 
     def test_three_522_failures_preserve_the_last_cli_exit_code(self):
-        result, calls, sleeps = self.run_deployment([
-            (17, "API request failed (522)"),
-            (23, "API request failed (522)"),
-            (41, "API request failed (522)"),
-        ])
-        self.assertEqual(result.returncode, 41, result.stdout + result.stderr)
-        self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 3)
-        self.assertEqual(sleeps, [["30"], ["60"]])
+        for message in ("API request failed (522)", AXIOS_522_LOG):
+            with self.subTest(message=message):
+                result, calls, sleeps = self.run_deployment([
+                    (17, message),
+                    (23, message),
+                    (41, message),
+                ])
+                self.assertEqual(result.returncode, 41, result.stdout + result.stderr)
+                self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 3)
+                self.assertEqual(sleeps, [["30"], ["60"]])
 
     def test_invalid_token_without_5xx_fails_without_retry(self):
         result, calls, sleeps = self.run_deployment([(9, "InvalidToken")])
@@ -123,6 +132,47 @@ class EdgeOneDeploymentTests(unittest.TestCase):
             (0, "Deployment succeeded"),
         ])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 2)
+        self.assertEqual(sleeps, [["30"]])
+
+    def test_axios_522_wrapped_as_invalid_token_still_retries(self):
+        result, calls, sleeps = self.run_deployment([
+            (1, AXIOS_522_LOG),
+            (0, "Deployment succeeded"),
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 2)
+        self.assertEqual(sleeps, [["30"]])
+
+    def test_axios_other_server_errors_retry(self):
+        for status in (502, 503, 504):
+            with self.subTest(status=status):
+                result, calls, sleeps = self.run_deployment([
+                    (1, f"AxiosError: Request failed with status code {status}"),
+                    (0, "Deployment succeeded"),
+                ])
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 2)
+                self.assertEqual(sleeps, [["30"]])
+
+    def test_authentication_http_errors_fail_without_retry(self):
+        for status in (401, 403):
+            for message in (
+                f"API request failed ({status})",
+                f"AxiosError: Request failed with status code {status}",
+            ):
+                with self.subTest(message=message):
+                    result, calls, sleeps = self.run_deployment([(9, message)])
+                    self.assertEqual(result.returncode, 9, result.stdout + result.stderr)
+                    self.assertEqual(calls, [EXPECTED_ARGUMENTS])
+                    self.assertEqual(sleeps, [])
+
+    def test_retry_stops_if_next_attempt_reports_only_invalid_token(self):
+        result, calls, sleeps = self.run_deployment([
+            (1, AXIOS_522_LOG),
+            (9, "Invalid EDGEONE_PAGES_API_TOKEN"),
+        ])
+        self.assertEqual(result.returncode, 9, result.stdout + result.stderr)
         self.assertEqual(calls, [EXPECTED_ARGUMENTS] * 2)
         self.assertEqual(sleeps, [["30"]])
 
