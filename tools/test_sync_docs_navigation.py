@@ -24,6 +24,13 @@ class FoundationNavigationTests(unittest.TestCase):
         self.assertIn("1F.md", groups)
         self.assertFalse(groups - set(sync.NAV_FILES[part]))
 
+    def test_all_part00_groups_are_registered(self):
+        """Optional concurrency group must also be mirrored by navigation sync."""
+        part = "00_Prerequisites"
+        groups = {path.name for path in (sync.ROOT / part).glob("0[A-Z].md")}
+        self.assertIn("0F.md", groups)
+        self.assertFalse(groups - set(sync.NAV_FILES[part]))
+
     def test_part01_sync_updates_1f_and_preserves_other_parts(self):
         """Use the registered list to convert 1F links and update its existing mirror."""
         part = "01_Hardware_Math_and_Systems"

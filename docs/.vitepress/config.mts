@@ -183,6 +183,18 @@ export default defineConfig({
               { text: '19. 调试与异常定位', link: '/00_Prerequisites/19_Debugging_and_Anomaly_Localization' },
               { text: '20. 性能证据与实验设计', link: '/00_Prerequisites/20_Performance_Evidence_and_Experiment_Design' }
             ]
+          },
+          {
+            text: '0F 并发、进程与任务协作（按需）',
+            collapsed: true,
+            items: [
+              { text: '学习首页', link: '/learn/group-0f' },
+              { text: '组内导读', link: '/00_Prerequisites/0F' },
+              { text: '21. 子进程启动与生命周期', link: '/00_Prerequisites/21_Python_Process_Lifecycle' },
+              { text: '22. 线程、进程与状态共享', link: '/00_Prerequisites/22_Python_Threads_and_Process_State' },
+              { text: '23. 任务分发与结果收集', link: '/00_Prerequisites/23_Python_Task_Submission_and_Results' },
+              { text: '24. 超时、取消与资源清理', link: '/00_Prerequisites/24_Python_Timeout_Cancellation_and_Cleanup' }
+            ]
           }
         ]
       },

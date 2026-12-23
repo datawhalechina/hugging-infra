@@ -93,6 +93,17 @@ export const parts: Part[] = [
         ],
         map: "0e_debugging_performance_map.svg",
       },
+      {
+        id: "0F", title: "0F 并发、进程与任务协作（按需）",
+        description: "用 Python 标准库核对独立进程、共享状态、任务结果和退出清理。",
+        startNote: "掌握 0A 的函数、容器和运行文件后按需进入，不要求 PyTorch 或 GPU。",
+        lessons: [
+          ["21. 子进程启动与生命周期", "21_Python_Process_Lifecycle"],
+          ["22. 线程、进程与状态共享", "22_Python_Threads_and_Process_State"],
+          ["23. 任务分发与结果收集", "23_Python_Task_Submission_and_Results"],
+          ["24. 超时、取消与资源清理", "24_Python_Timeout_Cancellation_and_Cleanup"],
+        ],
+      },
     ],
   },
   {
