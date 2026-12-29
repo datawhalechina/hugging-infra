@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import yaml
@@ -138,6 +139,7 @@ class QuantizationDeliveryContractTests(unittest.TestCase):
                 "requested_model_path": str(artifact_dir),
                 "resolved_model_path": str(artifact_dir),
                 "quantization_runtime_observed": runtime_seen,
+                "engine_quantization": "compressed-tensors" if runtime_seen else "none",
                 "protocol": deepcopy(PROTOCOL), "workload_sha256": sha256_file(workload_path),
             },
         })
@@ -266,7 +268,7 @@ class QuantizationDeliveryContractTests(unittest.TestCase):
                              start_server=launch, stop_server=launch, run_benchmark=launch)
         launch.assert_not_called()
 
-    def test_new_pair_accepts_real_client_label_field(self):
+    def _new_pair(self, candidate_log=None):
         root, label = self._case()
         run_dir = root / PROTOCOL["outputs"]["directory"] / label
         reports = {}
@@ -277,7 +279,11 @@ class QuantizationDeliveryContractTests(unittest.TestCase):
             path.unlink()
         (run_dir / "service_pair.json").unlink()
         def start(**kwargs):
-            return object(), None, 12345, "bfloat16", kwargs["model_id"]
+            handle = None
+            if candidate_log is not None and kwargs["served_model_name"] == "part05-quant-gptq":
+                kwargs["log_path"].write_text(candidate_log, encoding="utf-8")
+                handle = SimpleNamespace(name=str(kwargs["log_path"]))
+            return object(), handle, 12345, "bfloat16", kwargs["model_id"]
         stop = Mock()
         def benchmark(**kwargs):
             return deepcopy(reports["bf16" if kwargs["role"] == "baseline" else "gptq"])
@@ -285,9 +291,47 @@ class QuantizationDeliveryContractTests(unittest.TestCase):
                                 start_server=start, stop_server=stop, run_benchmark=benchmark)
         self.assertEqual(stop.call_count, 2)
         self.assertEqual(pair["status"], "complete")
+        return root, label
+
+    def test_new_pair_accepts_real_client_label_field(self):
+        root, label = self._new_pair()
+        run_dir = root / PROTOCOL["outputs"]["directory"] / label
         for role in ("bf16", "gptq"):
             row = json.loads((run_dir / f"service_{role}.json").read_text(encoding="utf-8"))
             self.assertEqual(row["run_label"], f"{label}_{role}")
+
+    def test_quantization_requires_engine_config_not_a_model_name_or_warning(self):
+        config = ("Initializing a V1 LLM engine (v0.11.0) with config: model='artifacts/gptq_w4a16_g128', "
+                  "quantization={}, enforce_eager=True, served_model_name=part05-quant-gptq\n")
+        for log, decision in (
+            (config.format("None"), "reject"),
+            (config.format("awq"), "reject"),
+            ("WARNING: compressed-tensors unavailable, falling back to BF16", "reject"),
+            (config.format("gptq") + config.format("None"), "reject"),
+            (config.format("compressed-tensors") + "x" * 6100, "accept"),
+            (config.format("gptq_marlin"), "accept"),
+        ):
+            with self.subTest(log=log[:150]):
+                root, label = self._new_pair(log)
+                result = decide_quantization_delivery(root, label, PROTOCOL)
+                self.assertEqual(result["decision"], decision)
+                self.assertEqual(result["gates"]["quantized_path_matches_artifact"], decision == "accept")
+
+    def test_legacy_positive_flag_requires_supporting_log_evidence(self):
+        for tail, decision in (
+            ("served_model_name=part05-quant-gptq", "pending"),
+            (["truncated log"], "pending"),
+            ("Initializing a V1 LLM engine (v0.11.0) with config: quantization=None", "reject"),
+            ("Initializing a V1 LLM engine (v0.11.0) with config: quantization=gptq", "accept"),
+        ):
+            with self.subTest(tail=tail):
+                root, label = self._case()
+                def legacy(row):
+                    execution = row["service_execution"]
+                    execution.pop("engine_quantization")
+                    execution["log_tail"] = tail
+                self._change_report(root, label, legacy)
+                self.assertEqual(decide_quantization_delivery(root, label, PROTOCOL)["decision"], decision)
 
     def test_save_once_is_order_independent_and_protects_contents(self):
         with tempfile.TemporaryDirectory() as directory:

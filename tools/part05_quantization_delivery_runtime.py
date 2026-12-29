@@ -14,6 +14,7 @@ from typing import Any, Mapping
 SEMANTIC_ID = "QUANT-INTEGRATED-DELIVERY"
 RESULT_SCHEMA = "part05-quantization-delivery/v1"
 RESULT_ROOT = "benchmarks/results/part05_quantization_delivery"
+_GPTQ_BACKENDS = ("compressed-tensors", "compressed_tensors", "gptq", "gptq_marlin", "gptq_marlin_24")
 
 
 def validate_protocol(protocol: Mapping[str, Any]) -> list[str]:
@@ -359,6 +360,20 @@ def quantize_and_evaluate(
     return artifact_record
 
 
+def _engine_quantization(log_text: str) -> str | None:
+    """Read the pinned vLLM engine setting, ignoring model paths and CLI hints."""
+    methods = set()
+    for line in log_text.splitlines():
+        if "Initializing a V1 LLM engine" not in line:
+            continue
+        config = line.partition("with config:")[2]
+        fields = re.findall(r"(?:^|,)\s*quantization\s*=\s*([^,]+)", config)
+        if len(fields) != 1:
+            return None
+        methods.add(fields[0].strip(" '\"").lower())
+    return methods.pop() if len(methods) == 1 else None
+
+
 def run_service_pair(
     *, protocol: Mapping[str, Any], project_root: str | Path, run_label: str,
     start_server: Any, stop_server: Any, run_benchmark: Any,
@@ -432,15 +447,15 @@ def run_service_pair(
             rows[role]["run_label"] = f"{run_label}_{role}"
             log_path = Path(getattr(log_handle, "name", "")) if log_handle else None
             log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path and log_path.is_file() else ""
+            # The initialization line can be outside the retained log tail.
+            engine_quantization = _engine_quantization(log_text)
             rows[role]["service_execution"] = {
                 "protocol": dict(protocol), "workload_sha256": workload_hash,
                 "requested_model_path": str(model), "resolved_model_path": str(resolved_path),
                 "log_path": str(log_path) if log_path else None,
                 "log_tail": log_text[-6000:], "backend": "vllm", "dtype": selected_dtype,
-                "quantization_runtime_observed": (
-                    any(marker in log_text.lower() for marker in ("compressed-tensors", "compressed_tensors", "gptq"))
-                    if role == "gptq" else None
-                ),
+                "engine_quantization": engine_quantization,
+                "quantization_runtime_observed": engine_quantization in _GPTQ_BACKENDS if role == "gptq" else None,
             }
             save_once(output_files[role], rows[role])
         finally:
@@ -560,10 +575,17 @@ def decide_quantization_delivery(project_root: str | Path, run_label: str, proto
         and throughput >= serving["minimum_output_throughput_tps"]
         and peak_memory <= serving["maximum_peak_memory_gib"] * 1024
     )
+    execution = candidate.get("service_execution", {})
+    observed = execution.get("quantization_runtime_observed")
+    method = execution.get("engine_quantization")
+    if "engine_quantization" not in execution:
+        # Older reports matched "gptq" in the service name. Only trust retained evidence.
+        tail = execution.get("log_tail")
+        method = _engine_quantization(tail) if isinstance(tail, str) else None
     execution_paths = (
         baseline.get("service_execution", {}).get("resolved_model_path") == artifact["model"]["path"]
-        and candidate.get("service_execution", {}).get("resolved_model_path") == str(candidate_path)
-        and candidate.get("service_execution", {}).get("quantization_runtime_observed") is True
+        and execution.get("resolved_model_path") == str(candidate_path)
+        and observed is True and method in _GPTQ_BACKENDS
     )
     reports_match = all(
         report.get("run_label") == f"{run_label}_{role}"
@@ -573,7 +595,7 @@ def decide_quantization_delivery(project_root: str | Path, run_label: str, proto
         for role, report in (("bf16", baseline), ("gptq", candidate))
     )
     complete = hash_match and reports_match and nll_complete and same_requests and accuracy_complete and service_metrics_complete and request_counts_complete
-    if not complete:
+    if not complete or (observed is True and method is None):
         decision = "pending"
     elif not execution_paths:
         decision = "reject"
