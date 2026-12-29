@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import http.client
 import json
 import unittest
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -10,6 +12,45 @@ from unittest import mock
 from tools import benchmark_inference_backend as benchmark_module
 from tools import backend_runtime
 from tools import inference_project_runtime
+from tools import serving_mechanism_runtime
+
+
+class StreamingFailureTests(unittest.TestCase):
+    def test_failed_streams_are_not_counted_as_completions(self) -> None:
+        partial = b'data: {"choices":[{"delta":{"content":"Answer: 42"}}]}\n'
+
+        def interrupted():
+            yield partial
+            raise http.client.IncompleteRead(b"")
+
+        cases = [
+            (lambda: [b'data: {"error":{"message":"overloaded"}}\n', b'data: [DONE]\n'], "overloaded"),
+            (lambda: [partial, b'data: {"object":"error","message":"aborted"}\n'], "aborted"),
+            (interrupted, "IncompleteRead"),
+        ]
+        spec = {"prompt": "p", "request_id": "r1", "expected_answer": "42", "priority": 2}
+        for stream, reason in cases:
+            with self.subTest(reason=reason), mock.patch(
+                "urllib.request.urlopen", side_effect=lambda *a, **kw: nullcontext(stream())
+            ):
+                row = benchmark_module._run_request("http://localhost", "m", spec, 64, 0, 5)
+                scheduled = serving_mechanism_runtime._run_request("http://localhost", "m", "r1", "p", 64, 0, 5, 0)
+                for result in (row, scheduled):
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["request_id"], "r1")
+                    self.assertIn(reason, result["error"])
+                    self.assertNotIn("output_tokens", result)
+                self.assertEqual(row["priority"], 2)
+                self.assertEqual(row["expected_answer"], "42")
+                self.assertEqual(benchmark_module._attach_task_quality([row])["answer_scored_requests"], 0)
+
+    def test_null_error_does_not_discard_usage_only_chunk(self) -> None:
+        stream = [b'data: {"error":null,"choices":[],"usage":{"completion_tokens":7}}\n', b'data: [DONE]\n']
+        with mock.patch("urllib.request.urlopen", return_value=nullcontext(stream)):
+            row = benchmark_module._run_request("http://localhost", "m", {"prompt": "p"}, 64, 0, 5)
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["output_tokens"], 7)
+        self.assertTrue(row["stream_done_received"])
 
 
 class PriorityMetricTests(unittest.TestCase):

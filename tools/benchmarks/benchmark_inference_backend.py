@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import http.client
 import json
 import math
 import re
@@ -26,6 +27,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.inference_result_schema import from_backend_report
+from tools.serving_mechanism_runtime import _parse_sse_line
 
 
 def _percentile(values: list[float], percentile: float) -> float | None:
@@ -98,16 +100,6 @@ def _read_request_specs(path: str | None, prompt: str, num_prompts: int) -> list
     return [dict(rows[index % len(rows)], cycle=index // len(rows)) for index in range(num_prompts)]
 
 
-def _parse_sse_line(line: bytes) -> dict[str, Any] | None:
-    text = line.decode("utf-8", errors="replace").strip()
-    if not text.startswith("data:") or text[5:].strip() == "[DONE]":
-        return None
-    try:
-        return json.loads(text[5:].strip())
-    except json.JSONDecodeError:
-        return None
-
-
 def _run_request(base_url: str, model: str, request_spec: dict[str, Any], max_tokens: int,
                  temperature: float, timeout_s: float, send_priority: bool = False,
                  start_barrier: threading.Barrier | None = None,
@@ -165,7 +157,7 @@ def _run_request(base_url: str, model: str, request_spec: dict[str, Any], max_to
                     last_content_s = content_received_s
                     chunks += 1
                     output_text.append(content)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
         return {
             "ok": False, "error": str(exc), "prompt": prompt,
             "request_id": request_spec.get("request_id"),

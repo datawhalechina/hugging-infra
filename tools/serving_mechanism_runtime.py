@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import http.client
 import json
 import math
 import statistics
@@ -37,13 +38,21 @@ def probe_openai_backend(base_url: str, expected_model: str) -> dict[str, Any]:
 
 
 def _parse_sse_line(line: bytes) -> dict[str, Any] | None:
+    """Read a chat chunk, including failures reported after HTTP 200."""
     text = line.decode("utf-8", errors="replace").strip()
     if not text.startswith("data:") or text[5:].strip() == "[DONE]":
         return None
     try:
-        return json.loads(text[5:].strip())
+        payload = json.loads(text[5:].strip())
     except json.JSONDecodeError:
         return None
+    if not isinstance(payload, dict):
+        return None
+    error = payload if payload.get("object") == "error" else payload.get("error")
+    if error is not None:
+        message = (error.get("message") or error) if isinstance(error, dict) else error
+        raise http.client.HTTPException(f"Inference stream error: {message}")
+    return payload
 
 
 def _run_request(
@@ -94,7 +103,7 @@ def _run_request(
                     first_token_at = first_token_at or chunk_at
                     chunk_times.append(chunk_at)
                     chunks += 1
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
         return {"request_id": request_id, "ok": False, "error": str(exc)}
 
     finished = time.perf_counter()
