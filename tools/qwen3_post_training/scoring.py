@@ -92,10 +92,17 @@ def extract_final_answer(text, task_type):
     if tagged:
         return normalize_answer_text(tagged[-1][1]), "tagged"
     lines = [line.strip() for line in text.splitlines() if line.strip()]
+    label = r"(?:final answer|answer|最终答案|最终输出)"
     for line in reversed(lines):
-        labeled = re.match(
-            r"(?i)^(?:final answer|answer|最终答案|最终输出)\s*[:：]\s*(.+)$", line.strip("* ")
-        )
+        # Handle a bullet and a bold label before checking for whole-line emphasis.
+        # In the answer itself a leading or trailing '*' can be a literal operator.
+        line = re.sub(r"^\*\s+", "", line)
+        line = re.sub(rf"^\*\*({label}\s*[:：]?)\*\*", r"\1", line, flags=re.I)
+        for wrapper in ("***", "**", "*"):
+            if line.startswith(wrapper) and line.endswith(wrapper):
+                line = line[len(wrapper) : -len(wrapper)].strip()
+                break
+        labeled = re.match(rf"^{label}\s*[:：]\s*(.+)$", line, flags=re.I)
         if labeled:
             return normalize_answer_text(labeled.group(1)), "final_label"
     if lines:
@@ -223,5 +230,5 @@ def score_completion(row, official):
         predicted=score["extracted_answer"],
         extraction_method=score["extraction_method"],
         verification_method=score["verification_method"],
-        verifier_version="teaching_final_v2" if thinking else "teaching_visible_v1",
+        verifier_version="teaching_final_v3" if thinking else "teaching_visible_v2",
     )
