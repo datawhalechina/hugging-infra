@@ -132,6 +132,37 @@ class PriorityMetricTests(unittest.TestCase):
         self.assertEqual(specs[0]["expected_answer"], "42")
         self.assertEqual(specs[0]["chat_template_kwargs"], {"enable_thinking": False})
 
+    def test_chat_workload_preserves_roles_and_content_on_the_wire(self) -> None:
+        messages = [
+            {"role": "system", "content": "用中文回答"},
+            {"role": "user", "content": "20 + 1?"},
+            {"role": "assistant", "content": "21"},
+            {"role": "user", "content": [{"type": "text", "text": "再乘二？"}]},
+        ]
+        rows = [{"messages": messages, "expected_answer": 42}, {"prompt": "p", "messages": messages}]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workload.jsonl"
+            path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            specs = benchmark_module._read_request_specs(str(path), "unused", 3)
+        with mock.patch.object(benchmark_module.urllib.request, "urlopen") as send:
+            send.return_value.__enter__.return_value = [b"data: [DONE]\n"]
+            results = [benchmark_module._run_request("http://localhost", "m", spec, 16, 0, 5) for spec in specs]
+        bodies = [json.loads(call.args[0].data) for call in send.call_args_list]
+        self.assertEqual(
+            [body["messages"] for body in bodies], [messages, [{"role": "user", "content": "p"}], messages]
+        )
+        self.assertNotIn("expected_answer", bodies[0])
+        self.assertEqual(results[0]["expected_answer"], "42")
+        self.assertEqual(results[0]["prompt"], json.dumps(messages, ensure_ascii=False))
+
+    def test_invalid_message_containers_fail_before_sending(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workload.jsonl"
+            for invalid in (None, "a prompt", [], ["a prompt"]):
+                with self.subTest(messages=invalid), self.assertRaisesRegex(ValueError, "messages"):
+                    path.write_text(json.dumps({"messages": invalid}), encoding="utf-8")
+                    benchmark_module._read_request_specs(str(path), "unused", 1)
+
     def test_first_token_score_uses_first_token_rank(self) -> None:
         results = [
             {"request_id": "high-1", "priority": 0, "first_token_rank": 1},

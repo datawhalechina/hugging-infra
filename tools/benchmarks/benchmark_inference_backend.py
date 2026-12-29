@@ -67,7 +67,7 @@ def _read_workload(path: str | None, prompt: str, num_prompts: int) -> list[str]
 
 
 def _read_request_specs(path: str | None, prompt: str, num_prompts: int) -> list[dict[str, Any]]:
-    """Read prompts plus optional request ids and priorities from JSONL."""
+    """Read prompts or chat messages plus optional request metadata from JSONL."""
     if not path:
         rows = [{"prompt": prompt, "request_id": "request-0", "priority": 0}]
     else:
@@ -78,14 +78,20 @@ def _read_request_specs(path: str | None, prompt: str, num_prompts: int) -> list
             item = json.loads(line)
             if isinstance(item, str):
                 item = {"prompt": item}
+            messages = None
             if "prompt" in item:
                 prompt_text = str(item["prompt"])
             elif "messages" in item:
-                prompt_text = json.dumps(item["messages"], ensure_ascii=False)
+                messages = item["messages"]
+                if not isinstance(messages, list) or not messages or not all(isinstance(m, dict) for m in messages):
+                    raise ValueError(f"Workload line {index + 1}: messages must be a nonempty list of objects")
+                # Keep the printable prompt in reports, but send the original conversation.
+                prompt_text = json.dumps(messages, ensure_ascii=False)
             else:
                 raise ValueError("Each workload JSONL row needs prompt or messages")
             rows.append({
                 "prompt": prompt_text,
+                **({"messages": messages} if messages is not None else {}),
                 "request_id": str(item.get("request_id", f"request-{index}")),
                 "priority": int(item.get("priority", 0)),
                 **({"expected_answer": str(item["expected_answer"])} if "expected_answer" in item else {}),
@@ -116,7 +122,7 @@ def _run_request(base_url: str, model: str, request_spec: dict[str, Any], max_to
     url = base_url.rstrip("/") + "/v1/chat/completions"
     body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": request_spec.get("messages", [{"role": "user", "content": prompt}]),
         "max_tokens": max_tokens,
         "temperature": temperature,
         "stream": True,
