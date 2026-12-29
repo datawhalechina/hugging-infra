@@ -386,7 +386,7 @@ def aggregate_repeated_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
     aggregate["results_scope"] = "first_run; use runs[*].results for repeated request-level metrics"
     metrics = dict(aggregate.get("metrics", {}))
     for key, value in list(metrics.items()):
-        if isinstance(value, (int, float)):
+        if value is None or isinstance(value, (int, float)):
             values = [run.get("metrics", {}).get(key) for run in reports]
             values = [item for item in values if isinstance(item, (int, float))]
             if values:

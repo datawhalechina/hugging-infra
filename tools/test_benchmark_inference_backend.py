@@ -159,6 +159,24 @@ class PriorityMetricTests(unittest.TestCase):
         self.assertIn("first_run", aggregate["results_scope"])
         self.assertEqual(len(aggregate["runs"]), 2)
 
+    def test_repeated_metrics_use_available_values_even_when_first_run_is_missing(self) -> None:
+        reports = [
+            {
+                "metrics": {"prompt_tokens_mean": tokens, "complete_correct_rate": rate,
+                            "priority_order_score": None},
+                "results": [{"request_id": str(index)}],
+            }
+            for index, (tokens, rate) in enumerate(((None, None), (10, 0.0), (20, 1.0)))
+        ]
+        for runs in (reports, reports[::-1]):
+            with self.subTest(first=runs[0]["results"]):
+                aggregate = benchmark_module.aggregate_repeated_reports(runs)
+                self.assertEqual(aggregate["metrics"]["prompt_tokens_mean"], 15)
+                self.assertEqual(aggregate["metrics"]["complete_correct_rate"], 0.5)
+                self.assertIsNone(aggregate["metrics"]["priority_order_score"])
+                self.assertEqual(aggregate["results"], runs[0]["results"])
+                self.assertEqual(aggregate["runs"], runs)
+
     def test_synchronized_start_requires_full_concurrency(self) -> None:
         args = SimpleNamespace(
             workload=None,
